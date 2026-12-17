@@ -1,59 +1,57 @@
 # agent-statusline
 
-A statusline for terminal coding agents. Renders the same line for
-[Claude Code](https://claude.com/claude-code) and [pi](https://pi.dev), from one
-config schema.
+I use one set of widgets for [Pi](https://pi.dev) and
+[Claude Code](https://claude.com/claude-code). The Go binary calculates the
+numbers for both agents. Claude Code displays its ANSI output. Pi draws the
+footer in the terminal’s current theme and fits it to the available width.
 
-## Modes and encodings
+## Read the Pi footer
 
-The binary reads a JSON payload on stdin and writes a statusline to stdout.
+After a response, the right end of the footer looks like this:
 
-`--mode` selects the **input** decoder:
+```text
+4.3s 1.1kt/s │ 12.8k tokens │  ⡆⣿⣿⣿⣿⣿⣿⣿ 5%
+```
 
-- `--mode claude` — Claude Code's statusline stdin JSON
-- `--mode pi` — the payload emitted by this repo's pi extension
-- omitted, or `--mode auto` — detected from the payload's `harness` field
+The first token took 4.3 seconds. After that, Pi received 1,100 output tokens
+per second. The conversation occupies 12,800 tokens, or 5% of the context
+window. If Pi has compacted the conversation, the count follows the meter.
 
-`--emit` selects the **output** encoding:
+Speed, tokens and context share a line. The widgets on the left wrap when
+they run out of room. On narrow terminals, all widgets wrap from the left.
+Expanded Lens and Jobs panels sit above the footer. The prompt already shows
+voice status, so the footer skips the voice mode label.
 
-- `--emit ansi` (default) — a rendered, coloured statusline. What Claude Code
-  consumes, and the quickest way to eyeball what the binary computed.
-- `--emit json` — a structured snapshot: per-widget spans carrying text and a
-  semantic colour *intent*, bars carrying a fill fraction, activity items
-  carrying absolute timestamps, plus the effective config. What the pi
-  extension consumes, so that pi can do layout and colour in its own theme, at
-  its own width, on its own clock.
+The clock and lightning icons need a Nerd Font. Their values change during
+each request:
 
-`--emit ansi` is deliberately retained for `--mode pi`. It is the only rendering
-available in pi's non-TUI modes, where `setWidget` and `setFooter` are no-ops,
-and it is how you tell a Go bug from a TypeScript one: run the binary by hand
-with a captured payload and see whether the numbers are right before blaming
-the renderer. `internal/e2e/testdata/pi-*.golden` keep it under test.
+| Stage | What you see |
+| --- | --- |
+| Waiting | The four blocks compare the wait so far with the average time to first token for the last 12 successful requests to this provider and model. On the first request or after the estimate, you see elapsed time. |
+| Streaming | `~` marks an estimate based on four characters per token. Thinking and tool arguments count too. The clock shows total elapsed time. |
+| Finished | The rate uses the provider’s output token count and excludes the initial wait. A dash means the rate is unavailable. |
 
-## Compact Pi response timing
+Pi resets the averages each session and skips failed or cancelled requests.
 
-Response performance and conversation context usage occupy separate right-hand
-rows, retaining their existing icons, colours and meter styles. Their space is
-reserved before the left-hand widgets wrap. On narrow terminals, everything
-joins one left-aligned wrapping flow. The conversation token count and context
-percentage share a pipe-separated widget when they fit together.
-The native footer keeps these below expanded Lens and Jobs widgets regardless
-of extension load order.
-The redundant voice backend-mode label is hidden in Pi.
-Response performance uses up to 16 cells, with clock and lightning icons from
-Nerd Font. While waiting,
-a four-cell bar follows the mean first-token latency of the last 12 successful
-requests for that provider/model. A first request, or a wait beyond the estimate,
-shows elapsed time instead; the bar is not response-completion progress.
+## Check the numbers
 
-Streaming shows an approximate tokens/second rate (`~`, based on characters/4)
-and elapsed request time. Thinking and tool-argument deltas count as activity.
-After completion the slot retains first-token latency and output tokens/second
-from final usage, excluding the initial wait. Missing usage shows `—`, not an
-invented count. Failed or cancelled requests do not train the estimate. History
-is session-local; very narrow terminals hide the slot rather than wrap it.
+The binary reads JSON from stdin. `--mode auto` (the default) checks the
+`harness` field. Use `--mode pi` or `--mode claude` to pick the decoder.
 
-## What the pi extension reads from other extensions
+To check a captured Pi request, run both commands with the same payload:
+
+```sh
+agent-statusline --mode pi --emit ansi < payload.json
+agent-statusline --mode pi --emit json < payload.json
+```
+
+`ansi` is the default. It also works outside Pi’s TUI, where `setWidget` and
+`setFooter` do nothing. `json` gives you the snapshot Pi renders: text spans,
+colour names, bar fractions, activity timestamps and configuration. If the
+snapshot has the right numbers but the footer looks wrong, check the
+TypeScript renderer in `extension/src/`.
+
+## What other extensions supply
 
 A few pi payload fields come from other pi extensions rather than from pi
 itself. Each widget that draws one hides when its source is absent or in a
@@ -99,14 +97,13 @@ status row. An absent status leaves the model display unchanged.
 The subscription icon follows the model and effort with a space, without a
 pipe. Metered API costs keep their separate widget.
 
-Other extensions' status chips join the dashboard flow, wrapping only when
-needed, since it takes pi's footer. Compact Lens joins this flow too: clicking
-its chip opens detail rows, and Ctrl+O expands it with the other widgets.
-Without a statusline consumer, Lens retains its standalone control.
-Pi no longer draws a separate live-command activity row; the transcript already
-shows tool execution. `pi-lens-lsp` is skipped because the `lsp` widget draws it,
-and neither is pi-usage's `usage` line while its plan windows are what the
-usage widgets show. An API-key balance has no widget, so that line stays.
+Pi puts other extensions’ status chips beside the dashboard widgets. Click
+`◇ lens` to see details, or press Ctrl+O to expand Lens with the other
+widgets. Without the statusline, Lens keeps its own control.
+
+The footer skips tool execution because the transcript already shows it.
+It also skips `pi-lens-lsp` and plan usage when the corresponding widgets
+show those figures. An API-key balance has no widget, so that line stays.
 
 ## Consumers
 
@@ -131,7 +128,7 @@ cd extension && bun test
 
 Golden tests live in `internal/e2e/testdata/` and `extension/testdata/`. The
 Claude-mode goldens are a regression gate and must never be regenerated
-casually — if that output changes, that is the bug.
+casually. An unexpected change in Claude output is a bug.
 
 `extension/testdata/snapshot-full.json` is the binary's real `--emit json`
 output, not a hand-written fixture, so the TypeScript suite breaks the moment

@@ -162,8 +162,8 @@ function wrapTexts(texts: string[], separator: string, width: number, rowWidth: 
  * Every dashboard widget, rows 1 to 4 in order, is packed into as few lines as
  * fit: a line breaks only when the next widget would not fit on it, so a widget
  * left over from row 1 shares its line with row 2's rather than taking a line
- * of its own. Speed and context reserve separate right-hand rows before the
- * left flow is wrapped. Compact terminals combine everything on the left.
+ * of its own. Speed, tokens and context share the right end of the first
+ * line. Compact terminals combine everything on the left.
  * Activity uses any remaining room within the line budget.
  *
  * This packs tighter than main.go, which keeps rows 1 and 2 as separate wrapped
@@ -200,12 +200,11 @@ export function renderRows(
   const context = contextParts.join(sep);
   const padding = Math.max(0, width > 0 ? Math.min(cfg.padding, width - 1) : cfg.padding);
   const innerWidth = width > 0 ? width - padding : 0;
-  const metrics = [right, context].filter(Boolean).slice(0, maxLines);
-  // Use the existing compact breakpoint, and fall back sooner if a metric
-  // would leave fewer than twelve cells for the left-hand widgets.
-  const dock = width >= cfg.compactWidth && width > 0 && metrics.every(text => visibleWidth(text) + 14 <= innerWidth);
-  const pinned = dock ? metrics : [];
-  const rowWidth = (row: number) => innerWidth - (pinned[row] ? visibleWidth(pinned[row]) + 2 : 0);
+  const metrics = [right, context].filter(Boolean).join(sep);
+  // Leave at least twelve cells and a two-cell gap for the left widgets.
+  const metricWidth = visibleWidth(metrics);
+  const dock = !!metrics && width >= cfg.compactWidth && metricWidth + 14 <= innerWidth;
+  const rowWidth = (row: number) => dock && row === 0 ? innerWidth - metricWidth - 2 : innerWidth;
   // Voice is already visible in the prompt; its backend mode is not a status.
   const flow = names.filter(name => !contextWidgets.includes(name) && name !== "voice");
   const texts = segments(flow, snap, width, theme).filter(segment => !segment.flex).map(segment => segment.text).concat(inline);
@@ -216,7 +215,7 @@ export function renderRows(
   const dashboard = wrapTexts(texts, sep, innerWidth, rowWidth)
     .slice(0, inline.length ? undefined : maxLines);
 
-  const budget = Math.min(maxLines - Math.max(dashboard.length, pinned.length), cfg.activityRows ?? 0);
+  const budget = Math.min(maxLines - Math.max(dashboard.length, dock ? 1 : 0), cfg.activityRows ?? 0);
   const activity = budget > 0 ? activityRows({ ...snap, activity: { ...snap.activity, tools: [] } }, innerWidth, theme, now, budget + 1) : [];
   const last = dashboard.length - 1;
   if (activity.length > 0 && last >= 0) {
@@ -227,12 +226,11 @@ export function renderRows(
     }
   }
 
-  const left = [...dashboard];
-  while (left.length < pinned.length) left.push("");
-  left.push(...activity.slice(0, Math.max(0, budget)));
-  return Array.from({ length: Math.max(left.length, pinned.length) }, (_, row) => {
-    const body = " ".repeat(padding) + (left[row] ?? "");
-    const metric = pinned[row] ?? "";
-    return metric ? body + " ".repeat(Math.max(0, width - visibleWidth(body) - visibleWidth(metric))) + metric : body;
-  }).filter(line => line.trim().length > 0);
+  if (dock) {
+    const first = dashboard[0] ?? "";
+    dashboard[0] = first + " ".repeat(innerWidth - visibleWidth(first) - metricWidth) + metrics;
+  }
+  return [...dashboard, ...activity.slice(0, Math.max(0, budget))]
+    .filter(line => line.trim().length > 0)
+    .map(line => " ".repeat(padding) + line);
 }

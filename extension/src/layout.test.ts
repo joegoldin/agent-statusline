@@ -217,18 +217,16 @@ describe("renderRows", () => {
 });
 
 
-it("keeps context and performance on separate right-aligned lines without changing their spans", () => {
+it("puts speed immediately before tokens and context on the same line", () => {
   const { theme } = recordingTheme();
   const fixture: Snapshot = { ...snap, widgets: { model: { visible: true, spans: [{ kind: "text", text: "MODEL" }] }, context: { visible: true, spans: [{ kind: "text", text: "CTX70%" }] }, tokens: { visible: true, spans: [{ kind: "text", text: "152.6k tokens" }] }, voice: { visible: true, spans: [{ kind: "text", text: "♦ toggle" }] } },
     config: { ...snap.config, row1: ["model", "context", "tokens", "voice"], row2: [], row3: [], row4: [], padding: 0 },
     activity: { ...snap.activity, tools: [{ id: "1", name: "find", state: "running", startedAtMs: NOW - 4000 }], agents: [], todos: null } };
   const rows = renderRows(fixture, 100, theme, NOW, "80t/s");
-  expect(rows).toHaveLength(2);
-  const plain = rows.map(row => row.replace(/\x1b\[[0-9;]*m/g, ""));
-  expect(plain[0]).toMatch(/^MODEL +80t\/s$/);
-  expect(plain[1]).toMatch(/^ +152\.6k tokens.*CTX70%$/);
-  expect(plain[0].length).toBe(100);
-  expect(plain[1].length).toBe(100);
+  expect(rows).toHaveLength(1);
+  const plain = rows[0].replace(/\x1b\[[0-9;]*m/g, "");
+  expect(plain).toMatch(/^MODEL +80t\/s │ 152\.6k tokens │ CTX70%$/);
+  expect(piVisibleWidth(plain)).toBe(100);
   expect(rows.join("\n")).not.toContain("find");
   expect(rows.join("\n")).not.toContain("toggle");
 });
@@ -244,9 +242,9 @@ it("keeps the compaction count immediately after context in both footer layouts"
   };
   const metrics = ["CTX70%", "3c"].join(fixture.config.separator);
   const wide = renderRows(fixture, 120, theme, NOW, "80t/s").map(row => row.replace(/\x1b\[[0-9;]*m/g, ""));
-  expect(wide[1]?.endsWith(metrics)).toBe(true);
-  expect(piVisibleWidth(wide[1]!)).toBe(120);
-  expect(wide[0]).not.toContain("3c");
+  expect(wide).toHaveLength(1);
+  expect(wide[0].endsWith("80t/s │ " + metrics)).toBe(true);
+  expect(piVisibleWidth(wide[0])).toBe(120);
   const narrow = renderRows(fixture, 18, theme, NOW, "80t/s").map(row => row.replace(/\x1b\[[0-9;]*m/g, ""));
   expect(narrow).toContain(metrics);
   const hidden = { ...fixture, config: { ...fixture.config, hide: ["compaction"] } };
@@ -266,19 +264,21 @@ it("attaches the subscription icon to model and effort without a pipe, but leave
   expect(renderRows(fixture, 80, theme, NOW).map(plain)).toEqual(["GPT-6.1 Sol medium │ $0.23"]);
 });
 
-it("reserves both right columns before wrapping the left widgets", () => {
+it("wraps the last left widget only when the combined line stops fitting", () => {
   const { theme } = recordingTheme();
   const text = (value: string) => ({ visible: true, spans: [{ kind: "text" as const, text: value }] });
   const fixture: Snapshot = { ...snap, config: { ...snap.config, row1: ["model", "cwd", "git"], row2: ["tokens", "context"], row3: [], row4: [], padding: 0, activityRows: 0 },
     widgets: { model: text("M".repeat(20)), cwd: text("P".repeat(40)), git: text("G".repeat(12)), tokens: text("152.6k tokens"), context: text("CTX70%") } };
-  const rows = renderRows(fixture, 80, theme, NOW, "80t/s").map(row => row.replace(/\x1b\[[0-9;]*m/g, ""));
+  const render = (width: number) => renderRows(fixture, width, theme, NOW, "80t/s").map(row => row.replace(/\x1b\[[0-9;]*m/g, ""));
+  const metrics = "80t/s │ 152.6k tokens │ CTX70%";
+  const left = ["M".repeat(20), "P".repeat(40), "G".repeat(12)].join(" │ ");
+  const exact = left + "  " + metrics;
+  expect(render(exact.length)).toEqual([exact]);
+  const rows = render(exact.length - 1);
   expect(rows).toHaveLength(2);
   expect(rows[0]).toContain("M".repeat(20) + " │ " + "P".repeat(40));
-  expect(rows[0]).not.toContain("G");
-  expect(rows[0].endsWith("80t/s")).toBe(true);
-  expect(rows[1].startsWith("G".repeat(12))).toBe(true);
-  expect(rows[1].endsWith("152.6k tokens │ CTX70%")).toBe(true);
-  expect(rows.every(row => row.length === 80)).toBe(true);
+  expect(rows[0].endsWith(metrics)).toBe(true);
+  expect(rows[1]).toBe("G".repeat(12));
 });
 
 it("combines narrow-screen widgets and metrics into one left-aligned wrapping flow", () => {

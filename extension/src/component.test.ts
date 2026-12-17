@@ -344,8 +344,9 @@ it("packs inline chips and routes clicks only to interactive widgets within thei
   h.setSnapshot({ ...snap, widgets: { model: { visible: true, spans: [{ kind: "text", text: "MODEL" }] }, context: { visible: true, spans: [{ kind: "text", text: "CTX70%" }] } }, config: { ...snap.config, row1: ["model"], row2: ["context"], row3: [], row4: [], padding: 0, activityRows: 0 } });
   try {
     const rows = f.footer().render(80).map(plain);
-    expect(rows).toHaveLength(2);
+    expect(rows).toHaveLength(1);
     expect(rows[0]).toContain("MODEL │ ◇ lens ✓ clean");
+    expect(rows[0].endsWith("80t/s │ CTX70%")).toBe(true);
     expect(f.footer().handleMouse({ type: "click", button: "left", x: 0, y: 0 })).toBeUndefined();
     expect(click).not.toHaveBeenCalled();
     const x = rows[0].indexOf("◇ lens");

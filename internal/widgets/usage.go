@@ -106,7 +106,9 @@ func paceSpan(now, reset time.Time, total time.Duration, usedPct float64) (strin
 	if elapsed <= 0 || elapsed > total {
 		return "", "", false
 	}
-	elapsedPct := float64(elapsed) / float64(total) * 100
+	// Scale before dividing so a fused multiply-subtract cannot turn an
+	// exact two-point gap into a pace warning on ARM64.
+	elapsedPct := float64(elapsed) * 100 / float64(total)
 	delta := usedPct - elapsedPct
 	if delta > 2 {
 		return fmt.Sprintf("⇡%d%%", int(delta+0.5)), render.IntentDanger, true

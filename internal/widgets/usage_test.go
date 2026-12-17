@@ -33,6 +33,15 @@ func TestUsage5hRenders(t *testing.T) {
 	}
 }
 
+func TestUsage5hPaceThreshold(t *testing.T) {
+	now := time.Unix(1_000_000, 0)
+	for _, used := range []float64{38, 42} {
+		if marker, _, ok := paceSpan(now, now.Add(3*time.Hour), 5*time.Hour, used); ok {
+			t.Errorf("at 40%% elapsed and %g%% used, got %q", used, marker)
+		}
+	}
+}
+
 func TestUsage5hPaceOver(t *testing.T) {
 	w := &Usage5h{}
 	now := time.Unix(1_000_000, 0)
